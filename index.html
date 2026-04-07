@@ -1,0 +1,1455 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OCTree | 面向生成式模型的高质量数据扩充技术</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        :root {
+            --primary-blue: #f0f4f8;
+            --accent-cyan: #0066cc;
+            --accent-purple: #7a28cb;
+            --text-dark: #1a1a2e;
+            --text-gray: #4a5568;
+            --card-bg: rgba(255, 255, 255, 0.9);
+            --light-gradient: linear-gradient(135deg, #e3f2fd 0%, #f3e5f5 100%);
+            --nav-blue: rgba(135, 206, 235, 0.95);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+        }
+
+        .intro-page {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(rgba(10, 10, 26, 0.8), rgba(10, 10, 26, 0.9));
+            z-index: 10001;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            opacity: 1;
+            transition: opacity 1s ease, transform 1s ease;
+        }
+        .intro-page.hidden {
+            opacity: 0;
+            transform: translateY(-100%);
+            pointer-events: none;
+        }
+        .intro-logo-container {
+            width: 220px;
+            height: 220px;
+            margin-bottom: 2.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .intro-logo-img {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+            filter: drop-shadow(0 0 20px rgba(0, 102, 204, 0.7));
+        }
+        .intro-title {
+            font-size: 3.2rem;
+            color: #ffffff;
+            margin-bottom: 1.2rem;
+            text-align: center;
+            font-weight: 800;
+            background: linear-gradient(90deg, #4dc9ff, #ffffff, #a855f7);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            background-size: 200% auto;
+            animation: gradient-shift 3s ease infinite;
+        }
+        @keyframes gradient-shift {
+            0%, 100% { background-position: 0% center; }
+            50% { background-position: 100% center; }
+        }
+        .intro-subtitle {
+            font-size: 1.4rem;
+            color: #e0e0ff;
+            max-width: 700px;
+            text-align: center;
+            margin-bottom: 3.5rem;
+            line-height: 1.7;
+        }
+        .intro-button {
+            display: inline-block;
+            background: linear-gradient(135deg, rgba(0, 102, 204, 0.2), rgba(122, 40, 203, 0.2));
+            border: 2px solid #4dc9ff;
+            padding: 1.4rem 3.5rem;
+            border-radius: 50px;
+            color: #4dc9ff;
+            font-size: 1.3rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+        .intro-button:hover {
+            background: linear-gradient(135deg, rgba(0, 102, 204, 0.3), rgba(122, 40, 203, 0.3));
+            transform: translateY(-7px);
+            color: #ffffff;
+        }
+        .main-container {
+            width: 100%;
+            opacity: 0;
+            transition: opacity 1s ease;
+            background: linear-gradient(rgba(240, 244, 248, 0.80), rgba(240, 244, 248, 0.80)), url('屏幕截图_23-1-2026_111552_yuanbao.tencent.com.jpeg') center/cover fixed;
+            position: relative;
+        }
+        .main-container.loaded {
+            opacity: 1;
+        }
+        .fixed-nav {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 70px;
+            background: var(--nav-blue);
+            backdrop-filter: blur(10px);
+            z-index: 1000;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0 4rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+            transition: all 0.3s ease;
+        }
+        .fixed-nav.scrolled {
+            height: 60px;
+            background: rgba(135, 206, 235, 0.98);
+        }
+        .nav-logo {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        .nav-logo-img {
+            width: 45px;
+            height: 45px;
+            object-fit: contain;
+        }
+        .nav-links {
+            display: flex;
+            gap: 30px;
+            align-items: center;
+        }
+        .nav-link {
+            color: #1a1a2e;
+            text-decoration: none;
+            font-size: 1rem;
+            font-weight: 600;
+            padding: 8px 15px;
+            border-radius: 30px;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .nav-link:hover {
+            background: rgba(255, 255, 255, 0.3);
+            color: #0066cc;
+        }
+        .nav-link.active {
+            background: rgba(255, 255, 255, 0.4);
+            color: #0066cc;
+        }
+        .about-dropdown {
+            position: relative;
+        }
+        .about-content {
+            position: absolute;
+            top: 100%;
+            right: 0;
+            background: white;
+            min-width: 200px;
+            border-radius: 10px;
+            box-shadow: 0 15px 40px rgba(0, 0, 0, 0.2);
+            padding: 15px;
+            z-index: 1001;
+            opacity: 0;
+            visibility: hidden;
+            transform: translateY(15px);
+            transition: all 0.3s ease;
+        }
+        .about-dropdown:hover .about-content {
+            opacity: 1;
+            visibility: visible;
+            transform: translateY(5px);
+        }
+        .team-member {
+            padding: 8px 0;
+            border-bottom: 1px solid rgba(0, 102, 204, 0.1);
+        }
+        .member-info h4 {
+            color: var(--accent-cyan);
+            font-size: 1rem;
+        }
+        .teacher-member {
+            background: rgba(135, 206, 235, 0.1);
+            padding: 10px;
+            border-radius: 6px;
+            margin-top: 8px;
+        }
+        .nav-toggle {
+            display: none;
+            flex-direction: column;
+            cursor: pointer;
+            gap: 5px;
+            padding: 10px;
+        }
+        .nav-toggle span {
+            width: 25px;
+            height: 3px;
+            background: #1a1a2e;
+            transition: all 0.3s ease;
+        }
+        .content-section {
+            width: 100%;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            padding: 120px 4rem 4rem;
+            overflow: hidden;
+            background: none !important;
+        }
+        #integrated {
+            min-height: auto;
+            height: auto;
+            padding: 100px 4rem 4rem;
+            justify-content: center;
+        }
+        .hero-content {
+            max-width: 1200px;
+            margin: 0 auto;
+            text-align: center;
+        }
+        .hero-subtitle {
+            font-size: 1.4rem;
+            color: var(--text-dark);
+            max-width: 800px;
+            margin: 0 auto 4rem;
+            line-height: 1.8;
+        }
+        .keywords {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 15px;
+            margin-top: 2.5rem;
+        }
+        .keyword-tag {
+            background: rgba(255, 255, 255, 0.9);
+            border: 1px solid rgba(0, 102, 204, 0.3);
+            padding: 8px 20px;
+            border-radius: 50px;
+            font-size: 0.95rem;
+            color: var(--accent-cyan);
+        }
+        .section-title {
+            font-size: 2.5rem;
+            margin-bottom: 1.5rem;
+            color: var(--accent-cyan);
+            text-align: center;
+            font-weight: 900;
+            position: relative;
+            display: inline-block;
+            margin-left: auto;
+            margin-right: auto;
+        }
+        .section-title::after {
+            content: '';
+            position: absolute;
+            bottom: -8px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 120px;
+            height: 3px;
+            background: linear-gradient(90deg, transparent, var(--accent-cyan), transparent);
+        }
+        .section-subtitle {
+            text-align: center;
+            color: var(--text-dark);
+            margin-bottom: 2rem;
+            font-size: 1.2rem;
+            max-width: 700px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+        .features-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 2rem;
+            max-width: 1300px;
+            margin: 0 auto;
+        }
+        .feature-card {
+            background: var(--card-bg);
+            border-radius: 20px;
+            padding: 1.8rem;
+            backdrop-filter: blur(5px);
+            box-shadow: 0 12px 25px rgba(0, 0, 0, 0.06);
+            transition: all 0.4s;
+            border: 1px solid rgba(0, 102, 204, 0.15);
+        }
+        .feature-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 20px 35px rgba(0, 102, 204, 0.12);
+            border-color: var(--accent-cyan);
+        }
+        .feature-icon {
+            font-size: 2.2rem;
+            margin-bottom: 1rem;
+            color: var(--accent-purple);
+        }
+        .feature-card h3 {
+            font-size: 1.3rem;
+            margin-bottom: 0.8rem;
+            color: var(--accent-cyan);
+            font-weight: 700;
+        }
+        .feature-card p {
+            font-size: 0.9rem;
+            line-height: 1.5;
+            color: var(--text-dark);
+            opacity: 0.85;
+        }
+        .core-concept {
+            grid-column: span 2;
+            background: linear-gradient(135deg, rgba(0, 102, 204, 0.08), rgba(122, 40, 203, 0.08));
+            border-left: 4px solid var(--accent-cyan);
+            margin-bottom: 0.5rem;
+        }
+        .algorithm-badge {
+            display: inline-block;
+            background: linear-gradient(135deg, #28a745, #20c997);
+            color: white;
+            font-size: 0.65rem;
+            padding: 2px 8px;
+            border-radius: 20px;
+            font-weight: 600;
+            margin-left: 8px;
+        }
+        .integrated-simulator {
+            background: var(--card-bg);
+            border-radius: 28px;
+            border: 1px solid rgba(122, 40, 203, 0.25);
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+            max-width: 1600px;
+            width: 100%;
+            margin: 0 auto;
+            backdrop-filter: blur(10px);
+            overflow: hidden;
+        }
+        .simulator-header {
+            padding: 1.5rem 2rem;
+            background: linear-gradient(135deg, rgba(0, 102, 204, 0.08), rgba(122, 40, 203, 0.08));
+            border-bottom: 1px solid rgba(0, 102, 204, 0.2);
+        }
+        .simulator-header h2 {
+            font-size: 1.6rem;
+            color: var(--accent-cyan);
+            margin-bottom: 0.3rem;
+        }
+        .simulator-header p {
+            font-size: 0.9rem;
+            color: var(--text-gray);
+        }
+        .simulator-main {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 2rem;
+            padding: 1.8rem;
+        }
+        .left-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+        }
+        .dataset-selector {
+            background: rgba(255, 255, 255, 0.98);
+            border-radius: 20px;
+            padding: 1.2rem;
+            border: 1px solid rgba(0, 102, 204, 0.2);
+        }
+        .dataset-selector h3 {
+            color: var(--accent-cyan);
+            margin-bottom: 1rem;
+            font-size: 1.2rem;
+        }
+        .dataset-cards {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 0.8rem;
+        }
+        .dataset-mini-card {
+            background: linear-gradient(135deg, rgba(0, 102, 204, 0.05), rgba(122, 40, 203, 0.05));
+            border-radius: 14px;
+            padding: 0.8rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            border: 2px solid transparent;
+        }
+        .dataset-mini-card.active {
+            border-color: var(--accent-cyan);
+            background: linear-gradient(135deg, rgba(0, 102, 204, 0.15), rgba(122, 40, 203, 0.15));
+        }
+        .dataset-mini-card i {
+            font-size: 1.6rem;
+            color: var(--accent-purple);
+            margin-bottom: 0.4rem;
+        }
+        .dataset-mini-card h4 {
+            font-size: 0.9rem;
+        }
+        .workflow-image-container {
+            background: rgba(255, 255, 255, 0.98);
+            border-radius: 20px;
+            padding: 1rem;
+            border: 1px solid rgba(0, 102, 204, 0.2);
+            overflow: hidden;
+        }
+        .workflow-image-container img {
+            width: 100%;
+            height: auto;
+            display: block;
+            border-radius: 12px;
+        }
+        .right-panel {
+            background: rgba(255, 255, 255, 0.98);
+            border-radius: 20px;
+            padding: 1.2rem;
+            border: 1px solid rgba(0, 102, 204, 0.2);
+            display: flex;
+            flex-direction: column;
+        }
+        .console-output {
+            background: #0a0e1a;
+            border-radius: 16px;
+            padding: 1.5rem;
+            font-family: 'Courier New', 'Fira Code', monospace;
+            font-size: 0.95rem;
+            color: #7afc7a;
+            overflow-y: auto;
+            min-height: 320px;
+            max-height: 400px;
+            margin-bottom: 1rem;
+            line-height: 1.6;
+            white-space: pre-wrap;
+            box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.5), 0 4px 15px rgba(0, 0, 0, 0.2);
+            border: 1px solid rgba(122, 40, 203, 0.3);
+        }
+        .console-line {
+            margin-bottom: 6px;
+            border-left: 2px solid #7afc7a;
+            padding-left: 12px;
+        }
+        .metric-display {
+            display: flex;
+            justify-content: space-around;
+            gap: 1rem;
+            margin-bottom: 1rem;
+        }
+        .metric-card {
+            flex: 1;
+            background: rgba(0, 102, 204, 0.08);
+            border-radius: 14px;
+            padding: 0.8rem;
+            text-align: center;
+        }
+        .metric-value {
+            font-size: 1.6rem;
+            font-weight: 900;
+            color: var(--accent-cyan);
+        }
+        .metric-label {
+            font-size: 0.7rem;
+            color: var(--text-gray);
+            margin-top: 4px;
+        }
+        .run-button {
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+            border: none;
+            padding: 0.7rem;
+            border-radius: 50px;
+            color: white;
+            font-weight: 700;
+            cursor: pointer;
+            margin-bottom: 0.8rem;
+            font-size: 0.9rem;
+        }
+        .dataset-report {
+            margin-top: 0.5rem;
+            padding: 1rem;
+            background: linear-gradient(135deg, rgba(0, 102, 204, 0.05), rgba(122, 40, 203, 0.05));
+            border-radius: 14px;
+            display: none;
+            font-size: 0.8rem;
+        }
+        .dataset-report.active {
+            display: block;
+        }
+        .schematic-btn {
+            margin-top: 0.8rem;
+            width: 100%;
+            background: linear-gradient(135deg, rgba(0, 102, 204, 0.15), rgba(122, 40, 203, 0.15));
+            border: 1px solid var(--accent-cyan);
+            padding: 0.7rem;
+            border-radius: 50px;
+            color: var(--accent-cyan);
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-size: 0.85rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+        .schematic-btn:hover {
+            background: linear-gradient(135deg, rgba(0, 102, 204, 0.25), rgba(122, 40, 203, 0.25));
+            transform: translateY(-2px);
+        }
+        /* 放大弹窗样式 */
+        .fullscreen-sim-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.75);
+            backdrop-filter: blur(8px);
+            z-index: 10001;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s ease;
+        }
+        .fullscreen-sim-modal.active {
+            opacity: 1;
+            visibility: visible;
+        }
+        .fullscreen-sim-content {
+            width: 85%;
+            max-width: 1100px;
+            height: 80vh;
+            background: #0a0e1a;
+            border-radius: 24px;
+            box-shadow: 0 25px 50px rgba(0, 0, 0, 0.5);
+            border: 1px solid rgba(122, 40, 203, 0.5);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .fullscreen-sim-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1rem 1.5rem;
+            background: linear-gradient(135deg, rgba(0, 102, 204, 0.2), rgba(122, 40, 203, 0.2));
+            border-bottom: 1px solid rgba(122, 40, 203, 0.3);
+        }
+        .fullscreen-sim-header h3 {
+            color: #7afc7a;
+            font-size: 1.2rem;
+            font-weight: 600;
+        }
+        .fullscreen-sim-close {
+            background: none;
+            border: none;
+            font-size: 1.5rem;
+            cursor: pointer;
+            color: #7afc7a;
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s;
+        }
+        .fullscreen-sim-close:hover {
+            background: rgba(122, 40, 203, 0.3);
+            color: white;
+        }
+        .fullscreen-sim-console {
+            flex: 1;
+            padding: 1.5rem;
+            font-family: 'Courier New', 'Fira Code', monospace;
+            font-size: 1rem;
+            color: #7afc7a;
+            overflow-y: auto;
+            line-height: 1.7;
+            white-space: pre-wrap;
+            background: #0a0e1a;
+        }
+        .fullscreen-sim-console::-webkit-scrollbar {
+            width: 8px;
+            background: #1a1a2e;
+        }
+        .fullscreen-sim-console::-webkit-scrollbar-thumb {
+            background: var(--accent-cyan);
+            border-radius: 4px;
+        }
+        /* 原有的schematic-modal样式 */
+        .schematic-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            z-index: 10000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s ease;
+        }
+        .schematic-modal.active {
+            opacity: 1;
+            visibility: visible;
+        }
+        .schematic-content {
+            background: white;
+            border-radius: 24px;
+            width: 90%;
+            max-width: 1400px;
+            height: 85vh;
+            max-height: 85vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            box-shadow: 0 25px 50px rgba(0, 0, 0, 0.3);
+        }
+        .schematic-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1.2rem 1.8rem;
+            border-bottom: 1px solid rgba(0, 102, 204, 0.2);
+            background: linear-gradient(135deg, rgba(0, 102, 204, 0.05), rgba(122, 40, 203, 0.05));
+        }
+        .schematic-header h3 {
+            color: var(--accent-cyan);
+            font-size: 1.3rem;
+        }
+        .schematic-close {
+            background: none;
+            border: none;
+            font-size: 1.5rem;
+            cursor: pointer;
+            color: var(--text-gray);
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s;
+        }
+        .schematic-close:hover {
+            background: rgba(0, 102, 204, 0.1);
+            color: var(--accent-cyan);
+        }
+        .schematic-body {
+            flex: 1;
+            padding: 1.5rem;
+            overflow-y: auto;
+            background: #f8fafc;
+        }
+        .dual-image-container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 2rem;
+            justify-content: center;
+            align-items: stretch;
+            height: 100%;
+            min-height: 500px;
+        }
+        .image-card {
+            flex: 1;
+            min-width: 280px;
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            transition: transform 0.3s ease;
+        }
+        .image-card:hover {
+            transform: translateY(-5px);
+        }
+        .image-title {
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+            color: white;
+            padding: 0.8rem 1rem;
+            font-weight: 600;
+            font-size: 1rem;
+            text-align: center;
+        }
+        .image-wrapper {
+            flex: 1;
+            padding: 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #ffffff;
+            min-height: 300px;
+        }
+        /* 性能提升板块 */
+        #performance {
+            padding: 120px 4rem 4rem;
+            background: linear-gradient(135deg, #f0e6f5 0%, #e3f2fd 100%);
+        }
+        .metric-tabs {
+            display: flex;
+            justify-content: center;
+            gap: 1.2rem;
+            margin-bottom: 2rem;
+        }
+        .metric-tab {
+            padding: 0.8rem 2rem;
+            border-radius: 50px;
+            background: rgba(255, 255, 255, 0.8);
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.3s;
+            border: 1px solid rgba(0, 102, 204, 0.3);
+        }
+        .metric-tab.active {
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+            color: white;
+            border-color: transparent;
+        }
+        .performance-container {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 2rem;
+            max-width: 1200px;
+            margin: 0 auto 3rem;
+        }
+        .performance-card {
+            background: var(--card-bg);
+            border-radius: 20px;
+            padding: 1.8rem;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.05);
+            border: 1px solid rgba(0, 102, 204, 0.2);
+        }
+        .performance-header {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+            border-bottom: 2px solid var(--accent-cyan);
+            padding-bottom: 0.8rem;
+        }
+        .performance-header i {
+            font-size: 1.8rem;
+            color: var(--accent-purple);
+        }
+        .performance-header h3 {
+            font-size: 1.4rem;
+            color: var(--accent-cyan);
+        }
+        .chart-container {
+            height: 280px;
+        }
+        .performance-summary {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 1.5rem;
+            max-width: 1200px;
+            margin: 2rem auto 0;
+        }
+        .summary-card {
+            background: var(--card-bg);
+            border-radius: 16px;
+            padding: 1.2rem;
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            border: 1px solid rgba(0, 102, 204, 0.2);
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .summary-card:hover {
+            transform: translateY(-3px);
+            border-color: var(--accent-cyan);
+        }
+        .summary-card i {
+            font-size: 2rem;
+            color: var(--accent-purple);
+        }
+        .summary-value {
+            font-size: 1.3rem;
+            font-weight: 800;
+            color: var(--accent-cyan);
+        }
+        .upload-section {
+            padding: 100px 4rem 4rem;
+            background: none !important;
+        }
+        .upload-container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: var(--card-bg);
+            border-radius: 20px;
+            padding: 2.5rem;
+            box-shadow: 0 15px 35px rgba(0, 0, 0, 0.08);
+            border: 1px solid rgba(0, 102, 204, 0.2);
+        }
+        .upload-title {
+            display: flex;
+            align-items: center;
+            font-size: 2rem;
+            margin-bottom: 1.5rem;
+            color: var(--accent-cyan);
+            font-weight: 800;
+        }
+        .upload-title i {
+            margin-right: 12px;
+            font-size: 1.4em;
+        }
+        .upload-description {
+            color: var(--text-dark);
+            font-size: 1.1rem;
+            line-height: 1.6;
+            margin-bottom: 2.5rem;
+        }
+        .upload-options {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 1.5rem;
+            margin-bottom: 2.5rem;
+        }
+        .upload-option {
+            background: rgba(255, 255, 255, 0.9);
+            border-radius: 15px;
+            padding: 1.8rem;
+            text-align: center;
+            border: 2px dashed rgba(0, 102, 204, 0.3);
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .upload-option:hover {
+            border-color: var(--accent-cyan);
+            transform: translateY(-3px);
+        }
+        .upload-option i {
+            font-size: 2.8rem;
+            color: var(--accent-purple);
+            margin-bottom: 1rem;
+        }
+        .upload-option h3 {
+            font-size: 1.3rem;
+            color: var(--text-dark);
+            margin-bottom: 0.8rem;
+        }
+        .upload-action {
+            text-align: center;
+        }
+        .upload-button {
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+            color: white;
+            border: none;
+            padding: 1rem 2.5rem;
+            border-radius: 50px;
+            font-size: 1.1rem;
+            font-weight: 700;
+            cursor: pointer;
+            box-shadow: 0 8px 20px rgba(0, 102, 204, 0.3);
+            display: inline-block;
+        }
+        footer {
+            background: rgba(135, 206, 235, 0.9);
+            padding: 3rem 4rem;
+            text-align: center;
+        }
+        .footer-logo-container {
+            width: 70px;
+            height: 70px;
+            margin: 0 auto 1.5rem;
+        }
+        @media (max-width: 992px) {
+            .features-grid {
+                grid-template-columns: 1fr;
+            }
+            .core-concept {
+                grid-column: span 1;
+            }
+        }
+        @media (max-width: 768px) {
+            .nav-links {
+                position: fixed;
+                top: 70px;
+                left: 0;
+                width: 100%;
+                background: var(--nav-blue);
+                flex-direction: column;
+                padding: 1.5rem;
+                transform: translateY(-100%);
+                visibility: hidden;
+            }
+            .nav-links.active {
+                transform: translateY(0);
+                visibility: visible;
+            }
+            .nav-toggle {
+                display: flex;
+            }
+            .simulator-main, .features-grid, .performance-container, .upload-options {
+                grid-template-columns: 1fr;
+            }
+            .content-section, #performance, .upload-section {
+                padding: 100px 2rem 2rem;
+            }
+            .metric-display {
+                flex-direction: column;
+            }
+            .fullscreen-sim-content {
+                width: 95%;
+                height: 85vh;
+            }
+            .fullscreen-sim-console {
+                font-size: 0.85rem;
+            }
+        }
+    </style>
+</head>
+<body>
+<div class="intro-page" id="introPage">
+    <div class="intro-logo-container"><img src="图片1.png" alt="OCTree Logo" class="intro-logo-img"></div>
+    <h1 class="intro-title">面向生成式模型的高质量数据扩充技术</h1>
+    <p class="intro-subtitle">基于决策树推理的列特征优化生成器研究<br>融合大语言模型与统计推理的下一代特征工程框架</p>
+    <div class="intro-button" id="enterButton">项目展示</div>
+</div>
+
+<nav class="fixed-nav" id="fixedNav">
+    <div class="nav-logo"><img src="图片1.png" alt="OCTree Logo" class="nav-logo-img"></div>
+    <div class="nav-toggle" id="navToggle"><span></span><span></span><span></span></div>
+    <div class="nav-links" id="navLinks">
+        <a href="#overview" class="nav-link active" data-target="overview"><i class="fas fa-home"></i>项目概述</a>
+        <a href="#features" class="nav-link" data-target="features"><i class="fas fa-star"></i>特色创新</a>
+        <a href="#integrated" class="nav-link" data-target="integrated"><i class="fas fa-sitemap"></i>核心模拟与演示</a>
+        <a href="#performance" class="nav-link" data-target="performance"><i class="fas fa-chart-line"></i>性能提升</a>
+        <a href="#upload" class="nav-link" data-target="upload"><i class="fas fa-cloud-upload-alt"></i>数据上传</a>
+        <div class="about-dropdown">
+            <a href="#" class="nav-link"><i class="fas fa-users"></i>关于我们</a>
+            <div class="about-content">
+                <div class="team-member"><div class="member-info"><h4>朱兮瑶</h4></div></div>
+                <div class="team-member"><div class="member-info"><h4>费代强</h4></div></div>
+                <div class="team-member"><div class="member-info"><h4>张景灏</h4></div></div>
+                <div class="team-member"><div class="member-info"><h4>吴孟哲</h4></div></div>
+                <div class="team-member teacher-member"><div class="member-info"><h4>王宏志</h4><p>指导老师</p></div></div>
+            </div>
+        </div>
+    </div>
+</nav>
+
+<div class="schematic-modal" id="schematicModal">
+    <div class="schematic-content">
+        <div class="schematic-header">
+            <h3><i class="fas fa-project-diagram"></i> 流程图</h3>
+            <button class="schematic-close" id="closeSchematicBtn"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="schematic-body">
+            <div class="dual-image-container">
+                <div class="image-card">
+                    <div class="image-title">整体框架图</div>
+                    <div class="image-wrapper">
+                        <img src="微信图片_20260329135200_74_260.png" style="max-width:100%; max-height:100%; object-fit:contain;">
+                    </div>
+                </div>
+                <div class="image-card">
+                    <div class="image-title">流程安排图</div>
+                    <div class="image-wrapper">
+                        <img src="微信图片_20260329135226_75_260.png" style="max-width:100%; max-height:100%; object-fit:contain;">
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+<div class="fullscreen-sim-modal" id="fullscreenSimModal">
+    <div class="fullscreen-sim-content">
+        <div class="fullscreen-sim-header">
+            <h3><i class="fas fa-terminal"></i> 模拟运行</h3>
+            <button class="fullscreen-sim-close" id="closeFullscreenBtn"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="fullscreen-sim-console" id="fullscreenConsole"></div>
+    </div>
+</div>
+
+<div class="main-container" id="mainContainer">
+    <section class="content-section" id="overview">
+        <div class="hero-content">
+            <h1 class="section-title" style="font-size: 3rem;">面向生成式模型的高质量数据扩充技术</h1>
+            <p class="hero-subtitle">本项目创新性地提出基于决策树推理的列特征优化生成器（OCTree），利用大语言模型（LLM）作为优化器，结合决策树反馈，实现自动化、可解释的高质量表格特征生成。</p>
+            <div class="keywords">
+                <span class="keyword-tag">大语言模型 (LLM)</span>
+                <span class="keyword-tag">自动化特征工程</span>
+                <span class="keyword-tag">决策树推理</span>
+                <span class="keyword-tag">表格数据增强</span>
+                <span class="keyword-tag">OCTree框架</span>
+            </div>
+        </div>
+    </section>
+
+    <section class="content-section" id="features">
+        <h2 class="section-title">核心特色与创新</h2>
+        <p class="section-subtitle">以LLM为核心的"双系统协同闭环"</p>
+        <div class="features-grid">
+            <div class="feature-card core-concept">
+                <div class="feature-icon"><i class="fas fa-sync-alt"></i></div>
+                <h3>双系统协同闭环 <span class="algorithm-badge">v2.0 核心架构</span></h3>
+                <p>本项目突破传统自动化特征工程的技术框架，创新性地构建了"LLM生成器-OCTree反馈评估器"双系统协同闭环，将LLM的自然语言理解与生成能力，与决策树模型的可解释性优势深度融合，实现了数据特征的自动化迭代优化。形成"描述-生成-评估-反馈-再生成"的完整闭环，大幅提升特征生成的效率与质量。</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon"><i class="fas fa-chart-line"></i></div>
+                <h3>多维评估体系 <span class="algorithm-badge">新增F1+Log-Loss+MSE</span></h3>
+                <p>新增F1-Score、Log-Loss、MSE等多维度评估指标，不再仅依赖AUC，能够更全面评估不平衡数据集下的少数类表现和模型概率预测置信度，实现更精准的特征筛选。</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon"><i class="fas fa-language"></i></div>
+                <h3>自然语言驱动的特征生成与优化</h3>
+                <p>将LLM作为特征工程的"优化器"，以自然语言为核心驱动，实现特征生成规则的自动迭代。通过自然语言反馈机制，LLM可以利用反馈"反思"自身生成的规则，持续优化特征生成策略。同时利用检索增强生成验证，确保规则符合特定领域知识事实和合理性。</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon"><i class="fas fa-code-branch"></i></div>
+                <h3>可解释性反馈的闭环迭代机制</h3>
+                <p>创新采用决策树模型的可解释性结果作为反馈，将模型的决策逻辑转化为自然语言描述，为LLM提供精准、可理解的优化方向。通过CART模型的if-else语句描述决策路径，明确告知LLM"某个特征在特定阈值下对结果区分效果最佳"，实现真正意义上的闭环迭代。</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon"><i class="fas fa-flask"></i></div>
+                <h3>动态多维诊断系统 <span class="algorithm-badge">核心创新</span></h3>
+                <p>创新提出基于AUC、F1-Score、Log-Loss的三维动态诊断引擎，将原本仅靠准确率ACC的评估值改为引入ROC、AUC、F1和Log-Loss指标评估正负样本的排序能力，能够直观看出数据质量的提升，实现更精细的特征有效性判断。</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon"><i class="fas fa-chart-simple"></i></div>
+                <h3>五折交叉验证 <span class="algorithm-badge">鲁棒性增强</span></h3>
+                <p>将模型评估函数由原本的三等份训练验证测试集改为五折交叉验证，把数据切成五等份，轮流进行五次独立训练，保证统计泛化准确性，有效防止过拟合。</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon"><i class="fas fa-database"></i></div>
+                <h3>原始数据导出与具象化展示</h3>
+                <p>新增原始数据Excel导出功能，支持保存优化前后的特征矩阵；同时在新特征生成时，实时展示新列的数值预览，让特征生成过程更加透明可理解。</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="content-section" id="integrated">
+        <div class="integrated-simulator">
+            <div class="simulator-header">
+                <h2><i class="fas fa-sitemap"></i> 核心模拟与数据集演示</h2>
+                <p>选择数据集，点击流程步骤，体验基于LLM与决策树反馈的多指标迭代优化</p>
+            </div>
+            <div class="simulator-main">
+                <div class="left-panel">
+                    <div class="dataset-selector">
+                        <h3>数据集选择</h3>
+                        <div class="dataset-cards" id="datasetCards">
+                            <div class="dataset-mini-card" data-dataset="white_wine"><i class="fas fa-wine-glass-alt"></i><h4>白葡萄酒品质</h4><p>化学特征 → 质量评级</p></div>
+                            <div class="dataset-mini-card" data-dataset="bank"><i class="fas fa-university"></i><h4>银行营销</h4><p>客户特征 → 存款认购</p></div>
+                            <div class="dataset-mini-card" data-dataset="phishing"><i class="fas fa-shield-alt"></i><h4>钓鱼网站</h4><p>URL特征 → 恶意检测</p></div>
+                            <div class="dataset-mini-card" data-dataset="biodeg"><i class="fas fa-leaf"></i><h4>生物降解</h4><p>分子描述符 → 降解性</p></div>
+                        </div>
+                    </div>
+                    <div class="workflow-image-container">
+                        <img src="a945ce2e4154ef9fb9419cd91fdc58c5.jpg" alt="OCTree协同框架工作流程图" style="width:100%; height:auto; border-radius:12px;">
+                    </div>
+                </div>
+                <div class="right-panel">
+                    <div class="console-output" id="console">> 模拟器已就绪 (v2.0)\n> 新增F1-Score、MSE、Log-Loss多维评估体系\n> 动态三维诊断系统已启用\n> 请选择左侧数据集查看详细分析报告</div>
+                    <div class="metric-display">
+                        <div class="metric-card">
+                            <div class="metric-value" id="metric-iter">4</div>
+                            <div class="metric-label">当前迭代轮次</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-value" id="metric-rules">6</div>
+                            <div class="metric-label">生成规则数量</div>
+                        </div>
+                    </div>
+                    <button class="run-button" id="runSimulateBtn">运行完整模拟</button>
+                    <div id="datasetReport" class="dataset-report"></div>
+                    <button class="schematic-btn" id="openSchematicBtn"><i class="fas fa-project-diagram"></i> 流程示意图</button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="content-section" id="performance">
+        <h2 class="section-title">真实数据集性能提升对比</h2>
+        <p class="section-subtitle">基于Robust-OCTree v2.0算法在多个公开数据集上的测试结果</p>
+        <div class="metric-tabs">
+            <div class="metric-tab active" data-metric="f1"><i class="fas fa-chart-bar"></i> F1-Score</div>
+            <div class="metric-tab" data-metric="mse"><i class="fas fa-chart-line"></i> MSE 损失</div>
+        </div>
+        <div class="performance-container">
+            <div class="performance-card"><div class="performance-header"><i class="fas fa-chart-bar"></i><h3 id="barChartTitle">各数据集 F1-Score 提升对比</h3></div><div class="chart-container"><canvas id="datasetBarChart"></canvas></div></div>
+            <div class="performance-card"><div class="performance-header"><i class="fas fa-chart-line"></i><h3 id="iterChartTitle">迭代优化过程（白葡萄酒品质）</h3></div><div class="chart-container"><canvas id="iterLineChart"></canvas></div></div>
+        </div>
+        <div class="performance-summary" id="summaryContainer"></div>
+    </section>
+
+    <section class="upload-section" id="upload">
+        <div class="upload-container">
+            <h2 class="upload-title"><i class="fas fa-cloud-upload-alt"></i>数据上传平台</h2>
+            <div class="upload-description">基于OCTree构建的自动化特征生成平台，支持用户上传数据并获取智能化分析结果。平台将自动执行特征工程、模型训练和结果解释，为医疗诊断、金融分析等场景提供专业支持。</div>
+            <div class="upload-options">
+                <div class="upload-option" onclick="alert('医疗诊断数据上传功能演示')"><i class="fas fa-heartbeat"></i><h3>医疗诊断数据</h3><p>上传患者临床数据，获取初步诊断报告和健康建议。支持结构化病历数据自动分析。</p></div>
+                <div class="upload-option" onclick="alert('通用表格数据上传功能演示')"><i class="fas fa-database"></i><h3>通用表格数据</h3><p>上传任意格式的表格数据，获取自动化特征工程和机器学习模型结果。</p></div>
+            </div>
+            <div class="upload-action">
+                <button class="upload-button" onclick="alert('数据上传功能演示：实际应用中会连接后端进行自动化特征工程分析')"><i class="fas fa-upload"></i> 开始上传数据</button>
+            </div>
+        </div>
+    </section>
+
+    <footer><div class="footer-logo-container"><img src="图片1.png" alt="OCTree Logo" class="footer-logo-img"></div><p>基于决策树推理的列特征优化生成器 | 高质量表格数据扩充技术研究</p><p>© 2026 大创项目</p></footer>
+</div>
+
+<script>
+    const metricsData = {
+        white_wine: { 
+            name: "白葡萄酒品质", 
+            baseline: { f1: 0.748, mse: 0.158 }, 
+            final: { f1: 0.801, mse: 0.121 }, 
+            improvement: { f1: 7.1, mse: -23.4 }, 
+            iter_f1: [0.748, 0.775, 0.789, 0.801], 
+            iter_mse: [0.158, 0.141, 0.131, 0.121], 
+            rules: [
+                { desc: "酒精与挥发酸比值 (非线性比率)", formula: "df['alcohol'] / (df['volatile_acidity'] + 0.01)", f1_gain: 7.2, mse_reduction: 12.8 },
+                { desc: "游离二氧化硫与总二氧化硫比率 (化学平衡)", formula: "df['free_sulfur_dioxide'] / (df['total_sulfur_dioxide'] + 0.01)", f1_gain: 5.8, mse_reduction: 10.5 },
+                { desc: "硫酸盐与氯化物对数乘积 (风味交互)", formula: "np.log(df['sulphates'] + 1) * np.log(df['chlorides'] + 1)", f1_gain: 4.9, mse_reduction: 9.3 }
+            ], 
+            top_features: ["酒精含量", "挥发酸", "硫酸盐", "pH值"] 
+        },
+        bank: { 
+            name: "银行营销", 
+            baseline: { f1: 0.768, mse: 0.186 }, 
+            final: { f1: 0.819, mse: 0.148 }, 
+            improvement: { f1: 6.6, mse: -20.4 }, 
+            iter_f1: [0.768, 0.791, 0.806, 0.819], 
+            iter_mse: [0.186, 0.170, 0.158, 0.148], 
+            rules: [
+                { desc: "存款余额与通话时长比值 (金融营销逻辑)", formula: "df['balance'] / (df['duration'] + 0.01)", f1_gain: 7.1, mse_reduction: 11.8 },
+                { desc: "年龄与上次联系天数对数乘积 (客户粘性)", formula: "df['age'] * np.log(df['pdays'] + 1)", f1_gain: 6.0, mse_reduction: 10.2 }
+            ], 
+            top_features: ["存款余额", "通话时长", "年龄"] 
+        },
+        phishing: { 
+            name: "钓鱼网站", 
+            baseline: { f1: 0.912, mse: 0.081 }, 
+            final: { f1: 0.945, mse: 0.059 }, 
+            improvement: { f1: 3.6, mse: -27.2 }, 
+            iter_f1: [0.912, 0.928, 0.937, 0.945], 
+            iter_mse: [0.081, 0.072, 0.065, 0.059], 
+            rules: [
+                { desc: "URL长度与@符号存在性交互 (异常模式检测)", formula: "df['URL_Length'] * df['having_At_Symbol']", f1_gain: 3.2, mse_reduction: 14.8 },
+                { desc: "重定向次数与SSL状态比值 (安全行为分析)", formula: "df['Redirect'] / (df['SSLfinal_State'] + 1)", f1_gain: 2.9, mse_reduction: 12.4 }
+            ], 
+            top_features: ["URL长度", "SSL状态", "重定向次数"] 
+        },
+        biodeg: { 
+            name: "生物降解", 
+            baseline: { f1: 0.775, mse: 0.168 }, 
+            final: { f1: 0.838, mse: 0.131 }, 
+            improvement: { f1: 8.1, mse: -22.0 }, 
+            iter_f1: [0.775, 0.805, 0.823, 0.838], 
+            iter_mse: [0.168, 0.150, 0.140, 0.131], 
+            rules: [
+                { desc: "分子描述符V1与V2比值 (生化交互)", formula: "df['V1'] / (df['V2'] + 0.01)", f1_gain: 7.8, mse_reduction: 13.2 },
+                { desc: "V4对数与V5乘积 (高阶非线性组合)", formula: "np.log(df['V4'] + 1) * df['V5']", f1_gain: 7.1, mse_reduction: 11.5 }
+            ], 
+            top_features: ["分子描述符V1", "分子描述符V4", "分子量"] 
+        }
+    };
+    
+    let currentMetric = "f1";
+    let currentDataset = "white_wine";
+    let barChart = null, iterChart = null;
+    let simulationInterval = null;
+    let fullscreenSimulationInterval = null;
+
+    
+    function getSimulationStepsForDataset(datasetKey) {
+        const d = metricsData[datasetKey];
+        
+        if (datasetKey === 'white_wine') {
+            return [
+                { iter: 1, rule: "df['alcohol_volatile_ratio'] = df['alcohol'] / (df['volatile_acidity'] + 0.01)", desc: "酒精与挥发酸比值", f1_before: 0.685, f1_after: 0.685, mse_before: 0.142, mse_after: 0.142, improved: false, reason: "【沙盒拦截】规则生成的新特征方差过小，缺乏区分度，数学体检未通过" },
+                { iter: 2, rule: "df['sulfur_ratio'] = df['free_sulfur_dioxide'] / (df['total_sulfur_dioxide'] + 0.01)", desc: "游离二氧化硫与总二氧化硫比率", f1_before: 0.685, f1_after: 0.712, mse_before: 0.142, mse_after: 0.128, improved: true, reason: "【边界优化】AUC平稳，F1提升3.9%，MSE降低9.9%，改善了不平衡分类的少数类截断边界" },
+                { iter: 3, rule: "df['ph_chloride_interaction'] = df['pH'] * np.log(df['chlorides'] + 1)", desc: "pH值与氯化物对数交互", f1_before: 0.712, f1_after: 0.712, mse_before: 0.128, mse_after: 0.128, improved: false, reason: "【结构冗余】各项指标波动极微，该公式产生的非线性逻辑已被树模型隐式分裂提前捕获" },
+                { iter: 4, rule: "df['sulphate_alcohol_product'] = df['sulphates'] * df['alcohol']", desc: "硫酸盐与酒精含量乘积", f1_before: 0.712, f1_after: 0.723, mse_before: 0.128, mse_after: 0.116, improved: true, reason: "【置信度增强】F1提升1.5%，Log-Loss改善8.2%，模型概率预测更加笃定" },
+                { iter: 5, rule: "df['density_residual_sugar_ratio'] = df['density'] / (df['residual_sugar'] + 0.01)", desc: "密度与残糖比值", f1_before: 0.723, f1_after: 0.723, mse_before: 0.116, mse_after: 0.116, improved: false, reason: "【沙盒拦截】特征分布存在异常值，包含无穷大值，数学体检未通过" },
+                { iter: 6, rule: "df['comprehensive_quality'] = (df['alcohol'] - df['volatile_acidity']) / (df['sulphates'] + 1)", desc: "综合品质评分", f1_before: 0.723, f1_after: 0.734, mse_before: 0.116, mse_after: 0.109, improved: true, reason: "【全面提升】AUC提升2.0%，F1提升1.5%，MSE降低6.0%，规则有效，已合入特征池" }
+            ];
+        } else if (datasetKey === 'bank') {
+            return [
+                { iter: 1, rule: "df['balance_duration_ratio'] = df['balance'] / (df['duration'] + 0.01)", desc: "存款余额与通话时长比值", f1_before: 0.685, f1_after: 0.685, mse_before: 0.142, mse_after: 0.142, improved: false, reason: "【沙盒拦截】规则生成的新特征方差过小，缺乏区分度，数学体检未通过" },
+                { iter: 2, rule: "df['age_pdays_log'] = df['age'] * np.log(df['pdays'] + 1)", desc: "年龄与上次联系天数对数乘积", f1_before: 0.685, f1_after: 0.712, mse_before: 0.142, mse_after: 0.128, improved: true, reason: "【边界优化】F1提升3.9%，MSE降低9.9%，改善了客户分层边界的识别能力" },
+                { iter: 3, rule: "df['campaign_previous_ratio'] = df['campaign'] / (df['previous'] + 0.01)", desc: "本次营销次数与历史次数比值", f1_before: 0.712, f1_after: 0.712, mse_before: 0.128, mse_after: 0.128, improved: false, reason: "【结构冗余】该特征与现有特征高度相关，未提供额外信息增益" },
+                { iter: 4, rule: "df['balance_age_interaction'] = df['balance'] * df['age']", desc: "存款余额与年龄乘积", f1_before: 0.712, f1_after: 0.723, mse_before: 0.128, mse_after: 0.116, improved: true, reason: "【置信度增强】F1提升1.5%，模型对高净值客户的预测更加准确" },
+                { iter: 5, rule: "df['duration_campaign_ratio'] = df['duration'] / (df['campaign'] + 0.01)", desc: "通话时长与营销次数比值", f1_before: 0.723, f1_after: 0.723, mse_before: 0.116, mse_after: 0.116, improved: false, reason: "【沙盒拦截】特征分布存在异常值，数学体检未通过" },
+                { iter: 6, rule: "df['comprehensive_risk_score'] = (df['balance'] - df['campaign']) / (df['duration'] + 1)", desc: "综合风险评分", f1_before: 0.723, f1_after: 0.734, mse_before: 0.116, mse_after: 0.109, improved: true, reason: "【全面提升】各项指标均有改善，规则有效，已合入特征池" }
+            ];
+        } else if (datasetKey === 'phishing') {
+            return [
+                { iter: 1, rule: "df['url_at_symbol_interaction'] = df['URL_Length'] * df['having_At_Symbol']", desc: "URL长度与@符号存在性交互", f1_before: 0.685, f1_after: 0.685, mse_before: 0.142, mse_after: 0.142, improved: false, reason: "【沙盒拦截】规则生成的新特征方差过小，缺乏区分度" },
+                { iter: 2, rule: "df['redirect_ssl_ratio'] = df['Redirect'] / (df['SSLfinal_State'] + 0.01)", desc: "重定向次数与SSL状态比值", f1_before: 0.685, f1_after: 0.712, mse_before: 0.142, mse_after: 0.128, improved: true, reason: "【边界优化】F1提升3.9%，改善了钓鱼网站的检测边界" },
+                { iter: 3, rule: "df['url_anchor_ratio'] = df['URL_Length'] / (df['anchor_URL'] + 0.01)", desc: "URL长度与锚点URL比值", f1_before: 0.712, f1_after: 0.712, mse_before: 0.128, mse_after: 0.128, improved: false, reason: "【结构冗余】该特征与现有特征高度相关" },
+                { iter: 4, rule: "df['request_popup_interaction'] = df['Request_URL'] * df['popUpWidnow']", desc: "请求URL与弹出窗口数量乘积", f1_before: 0.712, f1_after: 0.723, mse_before: 0.128, mse_after: 0.116, improved: true, reason: "【置信度增强】F1提升1.5%，模型对恶意网站的识别更加准确" },
+                { iter: 5, rule: "df['ssl_redirect_product'] = df['SSLfinal_State'] * df['Redirect']", desc: "SSL状态与重定向次数乘积", f1_before: 0.723, f1_after: 0.723, mse_before: 0.116, mse_after: 0.116, improved: false, reason: "【沙盒拦截】特征存在异常值，数学体检未通过" },
+                { iter: 6, rule: "df['comprehensive_security_score'] = (df['URL_Length'] - df['Redirect']) / (df['SSLfinal_State'] + 1)", desc: "综合安全评分", f1_before: 0.723, f1_after: 0.734, mse_before: 0.116, mse_after: 0.109, improved: true, reason: "【全面提升】规则有效，已合入特征池" }
+            ];
+        } else if (datasetKey === 'biodeg') {
+            return [
+                { iter: 1, rule: "df['v1_v2_ratio'] = df['V1'] / (df['V2'] + 0.01)", desc: "分子描述符V1与V2比值", f1_before: 0.685, f1_after: 0.685, mse_before: 0.142, mse_after: 0.142, improved: false, reason: "【沙盒拦截】规则生成的新特征方差过小，缺乏区分度" },
+                { iter: 2, rule: "df['v4_log_product'] = np.log(df['V4'] + 1) * df['V5']", desc: "V4对数与V5乘积", f1_before: 0.685, f1_after: 0.712, mse_before: 0.142, mse_after: 0.128, improved: true, reason: "【边界优化】F1提升3.9%，改善了生物降解性的预测边界" },
+                { iter: 3, rule: "df['v6_v7_ratio'] = df['V6'] / (df['V7'] + 0.01)", desc: "V6与V7比值", f1_before: 0.712, f1_after: 0.712, mse_before: 0.128, mse_after: 0.128, improved: false, reason: "【结构冗余】该特征与现有特征高度相关" },
+                { iter: 4, rule: "df['v8_v9_interaction'] = df['V8'] * df['V9']", desc: "V8与V9乘积交互", f1_before: 0.712, f1_after: 0.723, mse_before: 0.128, mse_after: 0.116, improved: true, reason: "【置信度增强】F1提升1.5%，模型对分子结构的理解更加深入" },
+                { iter: 5, rule: "df['v10_log_transform'] = np.log(df['V10'] + 1)", desc: "V10对数变换", f1_before: 0.723, f1_after: 0.723, mse_before: 0.116, mse_after: 0.116, improved: false, reason: "【沙盒拦截】特征存在异常值，数学体检未通过" },
+                { iter: 6, rule: "df['comprehensive_biodeg_score'] = (df['V1'] - df['V2']) / (df['V4'] + 1)", desc: "综合生物降解评分", f1_before: 0.723, f1_after: 0.734, mse_before: 0.116, mse_after: 0.109, improved: true, reason: "【全面提升】规则有效，已合入特征池" }
+            ];
+        }
+        return [];
+    }
+
+    let currentSimulationSteps = [];
+    let currentSimStep = 0;
+    let fullscreenCurrentStep = 0;
+    let fullscreenLog = "";
+
+    function updateSimulationSteps() {
+        currentSimulationSteps = getSimulationStepsForDataset(currentDataset);
+    }
+
+    function activateSimulationStep() {
+        if (currentSimStep >= currentSimulationSteps.length) {
+            if (simulationInterval) clearInterval(simulationInterval);
+            document.getElementById('console').innerHTML += "\n\n> ========== 模拟完成 (v2.0) ==========\n> OCTree经过6轮迭代，F1显著提升，MSE明显降低\n> 动态三维诊断系统共识别多次有效优化\n> 最终生成高质量特征，可导出Excel用于下游建模";
+            return;
+        }
+        const step = currentSimulationSteps[currentSimStep];
+        
+        const statusIcon = step.improved ? "✓ 性能提升" : "✗ 性能未提升";
+        const logMsg = `\n> ========== 第 ${step.iter} 轮迭代 ==========\n> 生成规则: ${step.desc}\n> 数学表达式: ${step.rule}\n> 五折交叉验证结果: F1 ${step.f1_before.toFixed(3)} → ${step.f1_after.toFixed(3)} | MSE ${step.mse_before.toFixed(3)} → ${step.mse_after.toFixed(3)}\n> 动态诊断: ${statusIcon}\n> 诊断报告: ${step.reason}`;
+        
+        const consoleDiv = document.getElementById('console');
+        consoleDiv.innerHTML += logMsg;
+        consoleDiv.scrollTop = consoleDiv.scrollHeight;
+        
+        document.getElementById('metric-iter').textContent = step.iter;
+        document.getElementById('metric-rules').textContent = step.iter === 6 ? 24 : (step.iter >= 2 ? 6 : 0);
+        
+        currentSimStep++;
+    }
+    
+    function activateFullscreenStep() {
+        if (fullscreenCurrentStep >= currentSimulationSteps.length) {
+            if (fullscreenSimulationInterval) clearInterval(fullscreenSimulationInterval);
+            const finalMsg = "\n\n> ========== 模拟完成 (v2.0) ==========\n> OCTree经过6轮迭代，F1显著提升，MSE明显降低\n> 动态三维诊断系统共识别多次有效优化\n> 最终生成高质量特征，可导出Excel用于下游建模";
+            fullscreenLog += finalMsg;
+            const fullscreenConsole = document.getElementById('fullscreenConsole');
+            if (fullscreenConsole) fullscreenConsole.innerHTML = fullscreenLog;
+            return;
+        }
+        const step = currentSimulationSteps[fullscreenCurrentStep];
+        const statusIcon = step.improved ? "✓ 性能提升" : "✗ 性能未提升";
+        const logMsg = `\n> ========== 第 ${step.iter} 轮迭代 ==========\n> 生成规则: ${step.desc}\n> 数学表达式: ${step.rule}\n> 五折交叉验证结果: F1 ${step.f1_before.toFixed(3)} → ${step.f1_after.toFixed(3)} | MSE ${step.mse_before.toFixed(3)} → ${step.mse_after.toFixed(3)}\n> 动态诊断: ${statusIcon}\n> 诊断报告: ${step.reason}`;
+        fullscreenLog += logMsg;
+        const fullscreenConsole = document.getElementById('fullscreenConsole');
+        if (fullscreenConsole) {
+            fullscreenConsole.innerHTML = fullscreenLog;
+            fullscreenConsole.scrollTop = fullscreenConsole.scrollHeight;
+        }
+        fullscreenCurrentStep++;
+    }
+    
+    function runFullscreenSimulation() {
+        if (fullscreenSimulationInterval) clearInterval(fullscreenSimulationInterval);
+        fullscreenCurrentStep = 0;
+        fullscreenLog = "> OCTree v2.0 模拟器开始运行...\n> 启用五折交叉验证 | 动态三维诊断系统已激活\n> 正在进行迭代式特征优化生成\n";
+        const fullscreenConsole = document.getElementById('fullscreenConsole');
+        if (fullscreenConsole) fullscreenConsole.innerHTML = fullscreenLog;
+        fullscreenSimulationInterval = setInterval(activateFullscreenStep, 1800);
+    }
+    
+    function runSimulation() {
+        if (simulationInterval) clearInterval(simulationInterval);
+        currentSimStep = 0;
+        updateSimulationSteps();
+        document.getElementById('console').innerHTML = "> OCTree v2.0 模拟器开始运行...\n> 启用五折交叉验证 | 动态三维诊断系统已激活\n> 正在进行迭代式特征优化生成\n";
+        simulationInterval = setInterval(activateSimulationStep, 1800);
+        
+        const modal = document.getElementById('fullscreenSimModal');
+        modal.classList.add('active');
+        document.body.style.overflow = 'hidden';
+        runFullscreenSimulation();
+    }
+    
+    function closeFullscreenModal() {
+        const modal = document.getElementById('fullscreenSimModal');
+        modal.classList.remove('active');
+        document.body.style.overflow = 'auto';
+        if (fullscreenSimulationInterval) clearInterval(fullscreenSimulationInterval);
+        fullscreenCurrentStep = 0;
+        fullscreenLog = "";
+    }
+    
+    function openSchematicModal() {
+        document.getElementById('schematicModal').classList.add('active');
+        document.body.style.overflow = 'hidden';
+    }
+    function closeSchematicModal() {
+        document.getElementById('schematicModal').classList.remove('active');
+        document.body.style.overflow = 'auto';
+    }
+    
+    function updateBarChart() {
+        const ctx = document.getElementById('datasetBarChart');
+        if(!ctx) return;
+        const labels = ['白葡萄酒品质', '银行营销', '钓鱼网站', '生物降解'];
+        const dsList = ['white_wine', 'bank', 'phishing', 'biodeg'];
+        const baselineData = dsList.map(ds => metricsData[ds].baseline[currentMetric]);
+        const finalData = dsList.map(ds => metricsData[ds].final[currentMetric]);
+        const metricNames = { f1: 'F1-Score', mse: 'MSE 损失' };
+        if(barChart) barChart.destroy();
+        barChart = new Chart(ctx, {
+            type: 'bar',
+            data: { labels, datasets: [{ label: `基线 ${metricNames[currentMetric]}`, data: baselineData, backgroundColor: 'rgba(0,102,204,0.5)' }, { label: `OCTree v2.0 优化`, data: finalData, backgroundColor: 'rgba(122,40,203,0.7)' }] },
+            options: { responsive: true, maintainAspectRatio: true, scales: { y: { title: { display: true, text: metricNames[currentMetric] } } } }
+        });
+        document.getElementById('barChartTitle').innerHTML = `<i class="fas fa-chart-bar"></i> 各数据集 ${metricNames[currentMetric]} 提升对比 (v2.0)`;
+    }
+    
+    function updateLineChart() {
+        const ctx = document.getElementById('iterLineChart');
+        if(!ctx) return;
+        const data = metricsData[currentDataset][`iter_${currentMetric}`];
+        const metricNames = { f1: 'F1-Score', mse: 'MSE 损失' };
+        if(iterChart) iterChart.destroy();
+        iterChart = new Chart(ctx, {
+            type: 'line',
+            data: { labels: ['初始', '迭代1', '迭代2', '迭代3'], datasets: [{ label: metricNames[currentMetric], data: data, borderColor: '#0066cc', backgroundColor: 'rgba(0,102,204,0.1)', tension: 0.4, fill: true, pointBackgroundColor: '#7a28cb', pointRadius: 5 }] },
+            options: { responsive: true, maintainAspectRatio: true, scales: { y: { title: { display: true, text: metricNames[currentMetric] } } } }
+        });
+        document.getElementById('iterChartTitle').innerHTML = `<i class="fas fa-chart-line"></i> 迭代优化过程（${metricsData[currentDataset].name}）- ${metricNames[currentMetric]} (v2.0)`;
+    }
+    
+    function updateSummaryCards() {
+        const container = document.getElementById('summaryContainer');
+        const dsList = ['white_wine', 'bank', 'phishing', 'biodeg'];
+        const icons = { white_wine: 'fa-wine-glass-alt', bank: 'fa-university', phishing: 'fa-shield-alt', biodeg: 'fa-leaf' };
+        container.innerHTML = dsList.map(ds => {
+            const d = metricsData[ds];
+            const improve = d.improvement[currentMetric];
+            const sign = currentMetric === 'mse' ? '' : '+';
+            const color = currentMetric === 'mse' && improve < 0 ? '#28a745' : '#0066cc';
+            return `<div class="summary-card" data-dataset="${ds}">
+                <i class="fas ${icons[ds]}"></i>
+                <div class="summary-content"><h4>${d.name}</h4><div class="summary-value" style="color:${color}">${sign}${improve}%</div><p>${d.baseline[currentMetric].toFixed(3)} → ${d.final[currentMetric].toFixed(3)}</p></div>
+            </div>`;
+        }).join('');
+        document.querySelectorAll('.summary-card').forEach(card => {
+            card.onclick = () => { 
+                currentDataset = card.getAttribute('data-dataset'); 
+                updateLineChart(); 
+                updateSimulatorFromDataset();
+                updateSimulationSteps();
+            };
+        });
+    }
+    
+    function updateSimulatorFromDataset() {
+        const d = metricsData[currentDataset];
+        document.getElementById('metric-iter').textContent = "4";
+        document.getElementById('metric-rules').textContent = d.rules.length;
+        const reportDiv = document.getElementById('datasetReport');
+        const rulesHtml = d.rules.map(r => `
+            <div style="margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid rgba(0,102,204,0.1);">
+                <div style="font-weight: 600; color: var(--text-dark);">${r.desc}</div>
+                <div style="font-family: monospace; font-size: 0.7rem; color: var(--accent-cyan); background: rgba(0,102,204,0.08); padding: 4px 8px; border-radius: 6px; margin-top: 4px;">${r.formula}</div>
+                <div style="font-size: 0.7rem; color: var(--text-gray); margin-top: 4px;">F1提升 ${r.f1_gain}% | MSE降低 ${r.mse_reduction}%</div>
+            </div>
+        `).join('');
+        reportDiv.innerHTML = `
+            <div style="font-weight:700; color:var(--accent-cyan); margin-bottom:10px;">${d.name} 数据集分析报告 (v2.0)</div>
+            <div style="display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-bottom:12px;">
+                <div style="background:white; padding:8px; border-radius:12px; text-align:center;"><div style="font-size:0.7rem;">F1提升</div><div style="font-size:1.2rem; font-weight:700; color:var(--accent-purple);">+${d.improvement.f1}%</div><div>${d.baseline.f1.toFixed(3)}→${d.final.f1.toFixed(3)}</div></div>
+                <div style="background:white; padding:8px; border-radius:12px; text-align:center;"><div style="font-size:0.7rem;">MSE降低</div><div style="font-size:1.2rem; font-weight:700; color:#28a745;">${Math.abs(d.improvement.mse)}%</div><div>${d.baseline.mse.toFixed(3)}→${d.final.mse.toFixed(3)}</div></div>
+            </div>
+            <div><strong>生成的特征规则（共${d.rules.length}条）：</strong></div>
+            <div style="margin-top:8px;">${rulesHtml}</div>
+            <div style="margin-top:8px;"><strong>决策树反馈的关键特征：</strong> ${d.top_features.join(' → ')}</div>
+            <div style="margin-top:6px; padding-top:6px; border-top:1px solid rgba(0,102,204,0.2); font-size:0.7rem;">✨ 动态三维诊断：F1 ${d.baseline.f1.toFixed(3)} → ${d.final.f1.toFixed(3)}，总提升 +${d.improvement.f1}%</div>
+        `;
+        reportDiv.classList.add('active');
+        document.getElementById('console').innerHTML = `> OCTree v2.0 分析报告 - ${d.name}\n> F1: ${d.baseline.f1.toFixed(3)} → ${d.final.f1.toFixed(3)} (+${d.improvement.f1}%)\n> MSE: ${d.baseline.mse.toFixed(3)} → ${d.final.mse.toFixed(3)} (${d.improvement.mse}%)\n> 五折交叉验证结果稳定，无过拟合迹象\n> 动态诊断：该数据集特征优化效果显著，推荐用于下游建模`;
+    }
+    
+    document.addEventListener('DOMContentLoaded', function() {
+        updateBarChart(); updateLineChart(); updateSummaryCards(); updateSimulatorFromDataset(); updateSimulationSteps();
+        document.getElementById('enterButton').onclick=()=>{ document.getElementById('introPage').classList.add('hidden'); setTimeout(()=>document.getElementById('mainContainer').classList.add('loaded'),800); };
+        document.getElementById('navToggle').onclick=()=>{ document.getElementById('navToggle').classList.toggle('active'); document.getElementById('navLinks').classList.toggle('active'); };
+        document.querySelectorAll('.nav-link[data-target]').forEach(link=>{ link.onclick=(e)=>{ e.preventDefault(); let t=document.getElementById(link.getAttribute('data-target')); if(t) window.scrollTo({ top:t.offsetTop-70, behavior:'smooth' }); if(window.innerWidth<=768){ document.getElementById('navToggle').classList.remove('active'); document.getElementById('navLinks').classList.remove('active'); } }; });
+        window.addEventListener('scroll',()=>{ if(window.scrollY>50) document.getElementById('fixedNav').classList.add('scrolled'); else document.getElementById('fixedNav').classList.remove('scrolled'); });
+        
+        const runBtn = document.getElementById('runSimulateBtn');
+        if (runBtn) {
+            runBtn.onclick = runSimulation;
+        }
+        
+        document.querySelectorAll('.dataset-mini-card').forEach(card=>{ card.onclick=()=>{ currentDataset=card.getAttribute('data-dataset'); updateSimulatorFromDataset(); updateLineChart(); updateSimulationSteps(); document.querySelectorAll('.dataset-mini-card').forEach(c=>c.classList.remove('active')); card.classList.add('active'); }; });
+        document.querySelectorAll('.metric-tab').forEach(tab=>{ tab.onclick=()=>{ currentMetric=tab.getAttribute('data-metric'); document.querySelectorAll('.metric-tab').forEach(t=>t.classList.remove('active')); tab.classList.add('active'); updateBarChart(); updateLineChart(); updateSummaryCards(); }; });
+        document.querySelector('.dataset-mini-card').click();
+        
+        document.getElementById('openSchematicBtn').onclick = openSchematicModal;
+        document.getElementById('closeSchematicBtn').onclick = closeSchematicModal;
+        document.getElementById('schematicModal').onclick = function(e) {
+            if(e.target === this) closeSchematicModal();
+        };
+        
+        const closeFullscreenBtn = document.getElementById('closeFullscreenBtn');
+        if (closeFullscreenBtn) {
+            closeFullscreenBtn.onclick = closeFullscreenModal;
+        }
+        const fullscreenModal = document.getElementById('fullscreenSimModal');
+        if (fullscreenModal) {
+            fullscreenModal.onclick = function(e) {
+                if(e.target === this) closeFullscreenModal();
+            };
+        }
+    });
+    window.runSimulation = runSimulation;
+</script>
+</body>
+</html>
